@@ -65,6 +65,10 @@ export function appNameFromHost(hostHeader) {
     .trim()
     .split(":")[0]
     .toLowerCase();
+  // Frame is also published directly on Vercel, outside the Grok proxy.
+  if (/^frame(?:-[a-z0-9-]+)?\.vercel\.app$/.test(host)) {
+    return "Frame";
+  }
   if (!host.endsWith(".grok.me")) {
     return DEFAULT_APP_NAME;
   }
