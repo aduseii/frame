@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
+
+  --color-bg: #111110;
+  --color-surface: #1a1917;
+  --color-surface-2: #242220;
+  --color-fg: #f3efe8;
+  --color-muted: #9a9388;
+  --color-subtle: #6e6860;
+  --color-border: #2e2c29;
+  --color-accent: #e8e2d6;
+  --color-accent-fg: #141311;
+  --color-danger: #c45c4a;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --scale-press: 0.96;
+
+  --shadow-board:
+    0 0 0 1px color-mix(in oklab, var(--color-fg) 8%, transparent),
+    0 28px 64px -20px rgb(0 0 0 / 0.62);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.collage-board {
+  box-shadow: var(--shadow-board);
+}

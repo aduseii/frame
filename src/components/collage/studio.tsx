@@ -1,0 +1,309 @@
+import { useEffect, useState } from "react";
+import { Check, Clipboard, Download, ImagePlus, Save, Sticker } from "lucide-react";
+import { Toaster, toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Hint, TooltipProvider } from "@/components/ui/tooltip";
+import { Stage } from "@/components/collage/canvas";
+import {
+  CanvasSettings,
+  Inspector,
+  LeftRail,
+  MobileLayoutStrip,
+} from "@/components/collage/controls";
+import { HiddenFileInput, useFilePicker } from "@/components/collage/file-input";
+import { exportCollage } from "@/lib/export-collage";
+import { copyImageBlob, downloadBlob } from "@/lib/image";
+import { getLayout } from "@/lib/layouts";
+import { FrameMark } from "@/components/collage/mark";
+import { useCollage } from "@/store/use-collage";
+
+export function Studio() {
+  const photosPicker = useFilePicker();
+  const logoPicker = useFilePicker();
+  const addPhotos = useCollage((s) => s.addPhotos);
+  const addLogo = useCollage((s) => s.addLogo);
+  const removeLogo = useCollage((s) => s.removeLogo);
+  const setSelection = useCollage((s) => s.setSelection);
+  const exporting = useCollage((s) => s.exporting);
+  const setExporting = useCollage((s) => s.setExporting);
+  const dirty = useCollage((s) => s.dirty);
+  const saving = useCollage((s) => s.saving);
+  const savedAt = useCollage((s) => s.savedAt);
+  const saveDraft = useCollage((s) => s.saveDraft);
+  const restoreDraft = useCollage((s) => s.restoreDraft);
+  const [ready, setReady] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const busy = exporting || copying;
+
+  useEffect(() => {
+    let cancelled = false;
+    restoreDraft()
+      .catch(() => false)
+      .finally(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [restoreDraft]);
+
+  useEffect(() => {
+    function onHide() {
+      const state = useCollage.getState();
+      if (state.dirty) void state.saveDraft();
+    }
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        setSelection({ type: "none" });
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        const state = useCollage.getState();
+        if (state.saving) return;
+        void state
+          .saveDraft()
+          .then(() => toast("Collage saved in this browser"))
+          .catch((err) =>
+            toast.error(err instanceof Error ? err.message : "Could not save"),
+          );
+        return;
+      }
+      if (e.key === "Delete" || e.key === "Backspace") {
+        const { selection, logos } = useCollage.getState();
+        if (selection.type !== "logo") return;
+        const logo = logos.find((item) => item.id === selection.id);
+        if (!logo || logo.locked) return;
+        e.preventDefault();
+        removeLogo(selection.id);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [removeLogo, setSelection]);
+
+  async function onAddPhotos(files: File[]) {
+    try {
+      const added = await addPhotos(files);
+      if (added === 0) toast("No empty slots left — pick a larger grid");
+      else toast(`Added ${added} photo${added === 1 ? "" : "s"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add photos");
+    }
+  }
+
+  async function onAddLogo(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    try {
+      await addLogo(file);
+      toast("Logo added — drag to place, then lock it");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add logo");
+    }
+  }
+
+  async function onSave() {
+    if (saving) return;
+    try {
+      await saveDraft();
+      toast("Collage saved in this browser");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save");
+    }
+  }
+
+  function snapshot() {
+    const state = useCollage.getState();
+    return {
+      layoutId: state.layoutId,
+      aspectId: state.aspectId,
+      gap: state.gap,
+      radius: state.radius,
+      background: state.background,
+      photos: state.photos,
+      logos: state.logos,
+    };
+  }
+
+  async function onCopy() {
+    if (busy) return;
+    setCopying(true);
+    try {
+      const blob = await exportCollage(snapshot());
+      await copyImageBlob(blob);
+      toast("Copied. Paste it anywhere");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not copy");
+    } finally {
+      setCopying(false);
+    }
+  }
+  async function onDownload() {
+    if (busy) return;
+    setExporting(true);
+    try {
+      const state = useCollage.getState();
+      const blob = await exportCollage(snapshot());
+      const slots = getLayout(state.layoutId).slots;
+      downloadBlob(blob, `frame-${slots}up.png`);
+      toast("PNG downloaded");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Download failed");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const saveLabel = saving ? "Saving" : dirty || !savedAt ? "Save" : "Saved";
+
+  return (
+    <TooltipProvider>
+      <div className="flex h-dvh flex-col overflow-hidden bg-bg text-fg">
+        <HiddenFileInput
+          inputRef={photosPicker.ref}
+          multiple
+          onFiles={onAddPhotos}
+        />
+        <HiddenFileInput inputRef={logoPicker.ref} onFiles={onAddLogo} />
+
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <FrameMark className="size-8" />
+            <div className="min-w-0">
+              <p className="font-display text-xl leading-none font-medium tracking-tight italic">
+                Frame
+              </p>
+              <p className="mt-0.5 hidden text-xs text-muted sm:block">
+                Collage grid, logo on top
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <Hint label="Add photos to empty slots">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="sm:w-auto sm:px-3"
+                aria-label="Add photos"
+                onClick={() => photosPicker.open()}
+              >
+                <ImagePlus />
+                <span className="hidden sm:inline">Photos</span>
+              </Button>
+            </Hint>
+            <Hint label="Stamp a logo over the collage">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="sm:w-auto sm:px-3"
+                aria-label="Add logo"
+                onClick={() => logoPicker.open()}
+              >
+                <Sticker />
+                <span className="hidden sm:inline">Logo</span>
+              </Button>
+            </Hint>
+            <Hint label="Save this collage in your browser">
+              <Button
+                type="button"
+                variant={dirty ? "default" : "ghost"}
+                size="icon"
+                className="sm:w-auto sm:px-3"
+                aria-label={saveLabel}
+                disabled={saving || !dirty}
+                onClick={() => void onSave()}
+              >
+                {saveLabel === "Saved" ? <Check /> : <Save />}
+                <span className="hidden sm:inline">{saveLabel}</span>
+              </Button>
+            </Hint>
+            <Hint label="Copy the collage image">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="sm:w-auto sm:px-3"
+                aria-label="Copy collage"
+                disabled={busy}
+                onClick={() => void onCopy()}
+              >
+                <Clipboard />
+                <span className="hidden sm:inline">
+                  {copying ? "Copying" : "Copy"}
+                </span>
+              </Button>
+            </Hint>
+            <Hint label="Download PNG">
+              <Button type="button" onClick={onDownload} disabled={busy}>
+                <Download />
+                <span className="hidden sm:inline">
+                  {exporting ? "Saving" : "Download"}
+                </span>
+                <span className="sm:hidden">{exporting ? "…" : "PNG"}</span>
+              </Button>
+            </Hint>
+          </div>
+        </header>
+
+        <MobileLayoutStrip />
+
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border p-5 lg:block">
+            <LeftRail />
+          </aside>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
+            {ready ? (
+              <Stage />
+            ) : (
+              <div className="flex flex-1 items-center justify-center text-sm text-muted">
+                Loading saved collage…
+              </div>
+            )}
+          </main>
+          <aside className="max-h-80 shrink-0 overflow-y-auto border-t border-border p-4 lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l lg:p-5">
+            <div className="mb-4 border-b border-border pb-4 lg:hidden">
+              <details className="group">
+                <summary className="flex h-11 cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden">
+                  Canvas
+                  <span className="text-xs font-normal text-muted">
+                    Shape, gap, background
+                  </span>
+                </summary>
+                <div className="pt-3">
+                  <CanvasSettings />
+                </div>
+              </details>
+            </div>
+            <Inspector />
+          </aside>
+        </div>
+        <Toaster
+          theme="dark"
+          position="bottom-center"
+          toastOptions={{
+            style: {
+              background: "var(--color-surface)",
+              color: "var(--color-fg)",
+              border: "1px solid var(--color-border)",
+            },
+          }}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}
