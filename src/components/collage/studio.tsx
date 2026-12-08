@@ -17,7 +17,7 @@ import { getLayout } from "@/lib/layouts";
 import { FrameMark } from "@/components/collage/mark";
 import { useCollage } from "@/store/use-collage";
 
-const instagramStudio = new URL("https://crop-git-instagram-studio-aduse-i.vercel.app/instagram#from-frame");
+const instagramStudio = new URL("https://crop-rosy.vercel.app/instagram#from-frame");
 
 function transferCollage(target: Window, image: Blob): Promise<void> {
   return new Promise((resolve, reject) => {
