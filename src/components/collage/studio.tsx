@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Clipboard, Download, ImagePlus, Save, Sticker } from "lucide-react";
+import { Check, Clipboard, Download, Instagram, ImagePlus, Save, Sticker } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Hint, TooltipProvider } from "@/components/ui/tooltip";
@@ -16,6 +16,45 @@ import { copyImageBlob, downloadBlob } from "@/lib/image";
 import { getLayout } from "@/lib/layouts";
 import { FrameMark } from "@/components/collage/mark";
 import { useCollage } from "@/store/use-collage";
+
+const instagramStudio = new URL("https://crop-rosy.vercel.app/instagram#from-frame");
+
+function transferCollage(target: Window, image: Blob): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const id = crypto.randomUUID();
+    const origin = instagramStudio.origin;
+    const timer = window.setInterval(ping, 350);
+    const timeout = window.setTimeout(() => finish(new Error("Instagram Studio did not receive the collage. Try again.")), 25000);
+
+    function finish(error?: Error) {
+      window.clearInterval(timer);
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", onMessage);
+      if (error) reject(error);
+      else resolve();
+    }
+
+    function ping() {
+      if (target.closed) finish(new Error("The Instagram Studio tab was closed."));
+      else target.postMessage({ type: "frame:ping", id }, origin);
+    }
+
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== origin || event.source !== target || event.data?.id !== id) return;
+      if (event.data.type === "instagram:ready") {
+        window.clearInterval(timer);
+        target.postMessage({ type: "frame:collage", id, image }, origin);
+      } else if (event.data.type === "instagram:received") {
+        finish();
+      } else if (event.data.type === "instagram:rejected") {
+        finish(new Error("Instagram Studio could not open this collage."));
+      }
+    }
+
+    window.addEventListener("message", onMessage);
+    ping();
+  });
+}
 
 export function Studio() {
   const photosPicker = useFilePicker();
@@ -167,6 +206,24 @@ export function Studio() {
     }
   }
 
+  async function onSendToInstagram() {
+    if (busy) return;
+    const target = window.open(instagramStudio.href, "_blank");
+    if (!target) {
+      toast.error("Allow pop-ups for Frame to open Instagram Studio.");
+      return;
+    }
+    setExporting(true);
+    try {
+      await transferCollage(target, await exportCollage(snapshot()));
+      toast("Collage opened in Instagram Studio");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send this collage.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const saveLabel = saving ? "Saving" : dirty || !savedAt ? "Save" : "Saved";
 
   return (
@@ -246,6 +303,13 @@ export function Studio() {
                 <span className="hidden sm:inline">
                   {copying ? "Copying" : "Copy"}
                 </span>
+              </Button>
+            </Hint>
+            <Hint label="Send to Instagram Studio">
+              <Button type="button" variant="ghost" size="icon" className="sm:w-auto sm:px-3"
+                aria-label="Send to Instagram Studio" onClick={() => void onSendToInstagram()} disabled={busy || !ready}>
+                <Instagram />
+                <span className="hidden xl:inline">Send to Instagram Studio</span>
               </Button>
             </Hint>
             <Hint label="Download PNG">
