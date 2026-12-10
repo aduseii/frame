@@ -9,6 +9,7 @@ import {
   Inspector,
   LeftRail,
   MobileLayoutStrip,
+  SlotPicker,
 } from "@/components/collage/controls";
 import { HiddenFileInput, useFilePicker } from "@/components/collage/file-input";
 import { exportCollage } from "@/lib/export-collage";
@@ -236,11 +237,11 @@ export function Studio() {
         />
         <HiddenFileInput inputRef={logoPicker.ref} onFiles={onAddLogo} />
 
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 sm:gap-3 sm:px-5">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <FrameMark className="size-8" />
             <div className="min-w-0">
-              <p className="font-display text-xl leading-none font-medium tracking-tight italic">
+              <p className="sr-only font-display text-xl leading-none font-medium tracking-tight italic sm:not-sr-only">
                 Frame
               </p>
               <p className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -254,7 +255,7 @@ export function Studio() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="sm:w-auto sm:px-3"
+                className="w-9 sm:w-auto sm:px-3"
                 aria-label="Add photos"
                 onClick={() => photosPicker.open()}
               >
@@ -267,7 +268,7 @@ export function Studio() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="sm:w-auto sm:px-3"
+                className="w-9 sm:w-auto sm:px-3"
                 aria-label="Add logo"
                 onClick={() => logoPicker.open()}
               >
@@ -280,7 +281,7 @@ export function Studio() {
                 type="button"
                 variant={dirty ? "default" : "ghost"}
                 size="icon"
-                className="sm:w-auto sm:px-3"
+                className="w-9 sm:w-auto sm:px-3"
                 aria-label={saveLabel}
                 disabled={saving || !dirty}
                 onClick={() => void onSave()}
@@ -294,7 +295,7 @@ export function Studio() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="sm:w-auto sm:px-3"
+                className="w-9 sm:w-auto sm:px-3"
                 aria-label="Copy collage"
                 disabled={busy}
                 onClick={() => void onCopy()}
@@ -306,14 +307,14 @@ export function Studio() {
               </Button>
             </Hint>
             <Hint label="Send to Instagram Studio">
-              <Button type="button" variant="ghost" size="icon" className="sm:w-auto sm:px-3"
+              <Button type="button" variant="ghost" size="icon" className="w-9 sm:w-auto sm:px-3"
                 aria-label="Send to Instagram Studio" onClick={() => void onSendToInstagram()} disabled={busy || !ready}>
                 <Instagram />
                 <span className="hidden xl:inline">Send to Instagram Studio</span>
               </Button>
             </Hint>
             <Hint label="Download PNG">
-              <Button type="button" onClick={onDownload} disabled={busy}>
+              <Button type="button" aria-label="Download PNG" className="px-2.5 sm:px-4" onClick={onDownload} disabled={busy}>
                 <Download />
                 <span className="hidden sm:inline">
                   {exporting ? "Saving" : "Download"}
@@ -345,11 +346,12 @@ export function Studio() {
                 <summary className="flex h-11 cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden">
                   Canvas
                   <span className="text-xs font-normal text-muted">
-                    Shape, gap, background
+                    Shape, layouts, gap, background
                   </span>
                 </summary>
                 <div className="pt-3">
                   <CanvasSettings />
+                  <div className="mt-6"><SlotPicker /></div>
                 </div>
               </details>
             </div>

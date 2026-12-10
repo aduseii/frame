@@ -6,13 +6,16 @@ import { Button } from "@/components/ui/button";
 import { HiddenFileInput, useFilePicker } from "@/components/collage/file-input";
 import {
   clampPan,
+  collageGap,
   getAspect,
   getLayout,
+  isLightColor,
   isSplit,
   logoPixelSize,
   photoDrawRect,
   polygonCentroid,
   scaleGap,
+  slotRects,
   splitGeometries,
   type Rect,
 } from "@/lib/layouts";
@@ -103,10 +106,12 @@ function CollageBoard({ width, height }: { width: number; height: number }) {
   const setSelection = useCollage((s) => s.setSelection);
   const addPhotos = useCollage((s) => s.addPhotos);
   const layout = getLayout(layoutId);
-  const previewGap = scaleGap(gap, width);
+  const previewGap = collageGap(layout, width, height, gap);
   const previewRadius = scaleGap(radius, width);
   const split = isSplit(layout);
   const geos = split ? splitGeometries(layout, width, height, previewGap) : null;
+  const gridRects = geos ? null : slotRects(layout, width, height, previewGap);
+  const lightBackground = isLightColor(background);
   const [lift, setLift] = useState<Lift | null>(null);
 
   async function onFillRest(files: File[]) {
@@ -145,13 +150,16 @@ function CollageBoard({ width, height }: { width: number; height: number }) {
       }}
     >
       {geos ? (
-        <div className="absolute inset-0">
+        <div className="absolute inset-0 isolate">
           {geos.map((geo, index) => (
             <PhotoSlot
               key={index}
               index={index}
+              slotSize={geo.rect}
+              lightBackground={lightBackground}
               clipRect={geo.rect}
               clipPath={geo.css}
+              foreground={geo.circle}
               anchor={polygonCentroid(
                 geo.clip.map((p) => ({
                   x: (p.x - geo.rect.x) / geo.rect.w,
@@ -178,6 +186,8 @@ function CollageBoard({ width, height }: { width: number; height: number }) {
             <PhotoSlot
               key={index}
               index={index}
+              slotSize={gridRects![index]!}
+              lightBackground={lightBackground}
               col={cell.col}
               row={cell.row}
               colSpan={cell.colSpan}
@@ -206,6 +216,8 @@ function CollageBoard({ width, height }: { width: number; height: number }) {
 
 function PhotoSlot({
   index,
+  slotSize,
+  lightBackground,
   col,
   row,
   colSpan,
@@ -213,12 +225,15 @@ function PhotoSlot({
   radius,
   clipRect,
   clipPath,
+  foreground,
   anchor,
   lift,
   onLiftChange,
   onFillRest,
 }: {
   index: number;
+  slotSize: Rect;
+  lightBackground: boolean;
   col?: number;
   row?: number;
   colSpan?: number;
@@ -226,6 +241,7 @@ function PhotoSlot({
   radius: number;
   clipRect?: Rect;
   clipPath?: string;
+  foreground?: boolean;
   anchor?: { x: number; y: number };
   lift: Lift | null;
   onLiftChange: (lift: Lift | null) => void;
@@ -314,6 +330,7 @@ function PhotoSlot({
               width: clipRect.w,
               height: clipRect.h,
               clipPath,
+              zIndex: foreground ? 11 : undefined,
             }
           : {
               gridColumn: `${col} / span ${colSpan}`,
@@ -402,14 +419,23 @@ function PhotoSlot({
       ) : (
         <button
           type="button"
+          aria-label="Add photo"
           onClick={() => picker.open()}
           className={cn(
-            "flex h-full w-full flex-col items-center justify-center gap-2 bg-fg/5 text-muted transition-colors duration-150 hover:bg-fg/10 hover:text-fg",
-            !clipPath && "border border-dashed border-muted/40",
+            "relative size-full transition-colors duration-150",
+            lightBackground
+              ? "bg-black/5 text-black/60 hover:bg-black/10"
+              : "bg-white/8 text-white/75 hover:bg-white/15",
+            !clipPath && "border border-dashed border-current/40",
           )}
         >
-          <Plus className="size-5" strokeWidth={1.5} />
-          <span className="text-xs font-medium">Add photo</span>
+          <span className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
+            style={{ left: `${(anchor?.x ?? 0.5) * 100}%`, top: `${(anchor?.y ?? 0.5) * 100}%` }}>
+            <Plus className="size-4" strokeWidth={1.5} />
+            {slotSize.w >= 72 && slotSize.h >= 72 && (
+              <span className="whitespace-nowrap text-xs font-medium">Add photo</span>
+            )}
+          </span>
         </button>
       )}
       {selected && clipPath && !dropTarget ? (

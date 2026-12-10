@@ -1,19 +1,18 @@
 import { create } from "zustand";
 import { readImageFile, revokeIfBlob } from "@/lib/image";
 import {
+  ASPECTS,
   DEFAULT_LAYOUT_ID,
+  layoutsForSlots,
+  parseAspect,
+  readCustomLayout,
   MAX_PHOTOS,
   getAspect,
   getLayout,
   placeLogo,
   type SLOT_COUNTS,
 } from "@/lib/layouts";
-import {
-  captureDraft,
-  liveFromDraft,
-  readDraft,
-  writeDraft,
-} from "@/lib/persist";
+import { captureDraft, liveFromDraft, readDraft, writeDraft } from "@/lib/persist";
 
 export type Photo = {
   src: string;
@@ -38,15 +37,16 @@ export type Logo = {
 };
 
 export type Selection =
-  | { type: "none" }
-  | { type: "slot"; index: number }
-  | { type: "logo"; id: string };
+  { type: "none" } | { type: "slot"; index: number } | { type: "logo"; id: string };
 
 type SlotCount = (typeof SLOT_COUNTS)[number];
 
 type CollageState = {
   layoutId: string;
   aspectId: string;
+  customAspects: string[];
+  customLayouts: string[];
+  hiddenLayouts: string[];
   gap: number;
   radius: number;
   background: string;
@@ -60,6 +60,10 @@ type CollageState = {
   setLayoutId: (id: string) => void;
   setSlotCount: (count: SlotCount) => void;
   setAspectId: (id: string) => void;
+  saveAspect: (id: string) => void;
+  deleteAspect: (id: string) => void;
+  saveLayout: (id: string) => void;
+  deleteLayout: (id: string) => void;
   setGap: (gap: number) => void;
   setRadius: (radius: number) => void;
   setBackground: (background: string) => void;
@@ -128,6 +132,9 @@ export const useCollage = create<CollageState>((set, get) => {
   return {
     layoutId: "4",
     aspectId: "1:1",
+    customAspects: [],
+    customLayouts: [],
+    hiddenLayouts: [],
     gap: 16,
     radius: 0,
     background: "#ffffff",
@@ -143,9 +150,7 @@ export const useCollage = create<CollageState>((set, get) => {
       const layout = getLayout(id);
       const sel = get().selection;
       const nextSel =
-        sel.type === "slot" && sel.index >= layout.slots
-          ? ({ type: "none" } as const)
-          : sel;
+        sel.type === "slot" && sel.index >= layout.slots ? ({ type: "none" } as const) : sel;
       set({ layoutId: id, selection: nextSel });
       touch();
     },
@@ -153,12 +158,57 @@ export const useCollage = create<CollageState>((set, get) => {
     setSlotCount: (count) => {
       const current = getLayout(get().layoutId);
       if (current.slots === count) return;
-      get().setLayoutId(DEFAULT_LAYOUT_ID[count]);
+      const { customLayouts, hiddenLayouts } = get();
+      const defaultId = DEFAULT_LAYOUT_ID[count];
+      const variants = layoutsForSlots(count, customLayouts, hiddenLayouts);
+      const next = variants.find((layout) => layout.id === defaultId) ?? variants[0];
+      if (next) get().setLayoutId(next.id);
     },
 
     setAspectId: (id) => {
-      set({ aspectId: id });
+      set({ aspectId: getAspect(id).id });
       touch();
+    },
+    saveAspect: (id) => {
+      const aspect = parseAspect(id);
+      if (!aspect) return;
+      const { customAspects } = get();
+      if (
+        !ASPECTS.some((preset) => preset.id === aspect.id) &&
+        !customAspects.includes(aspect.id)
+      ) {
+        set({ customAspects: [...customAspects, aspect.id] });
+      }
+      get().setAspectId(aspect.id);
+    },
+    deleteAspect: (id) => {
+      if (!get().customAspects.includes(id)) return;
+      set((state) => ({
+        customAspects: state.customAspects.filter((aspectId) => aspectId !== id),
+        aspectId: state.aspectId === id ? "1:1" : state.aspectId,
+      }));
+      touch();
+    },
+    saveLayout: (id) => {
+      if (!readCustomLayout(id)) return;
+      if (!get().customLayouts.includes(id)) {
+        set((state) => ({ customLayouts: [...state.customLayouts, id] }));
+      }
+      get().setLayoutId(id);
+    },
+    deleteLayout: (id) => {
+      const { customLayouts, hiddenLayouts, layoutId } = get();
+      const replacement = layoutsForSlots(getLayout(id).slots, customLayouts, hiddenLayouts).find(
+        (layout) => layout.id !== id,
+      );
+      if (!replacement) return;
+      if (customLayouts.includes(id)) {
+        set({ customLayouts: customLayouts.filter((layout) => layout !== id) });
+      } else {
+        set({ hiddenLayouts: [...hiddenLayouts, id] });
+      }
+      if (layoutId === id) get().setLayoutId(replacement.id);
+      else touch();
     },
     setGap: (gap) => {
       set({ gap });
@@ -222,8 +272,7 @@ export const useCollage = create<CollageState>((set, get) => {
       const sel = get().selection;
       set({
         photos: next,
-        selection:
-          sel.type === "slot" && sel.index === index ? { type: "none" } : sel,
+        selection: sel.type === "slot" && sel.index === index ? { type: "none" } : sel,
       });
       touch();
     },
@@ -279,9 +328,7 @@ export const useCollage = create<CollageState>((set, get) => {
         : patch;
       if (Object.keys(nextPatch).length === 0) return;
       set({
-        logos: get().logos.map((logo) =>
-          logo.id === id ? { ...logo, ...nextPatch } : logo,
-        ),
+        logos: get().logos.map((logo) => (logo.id === id ? { ...logo, ...nextPatch } : logo)),
       });
       touch();
     },
@@ -290,9 +337,7 @@ export const useCollage = create<CollageState>((set, get) => {
       const current = get().logos.find((logo) => logo.id === id);
       if (!current || current.locked === locked) return;
       set({
-        logos: get().logos.map((logo) =>
-          logo.id === id ? { ...logo, locked } : logo,
-        ),
+        logos: get().logos.map((logo) => (logo.id === id ? { ...logo, locked } : logo)),
         dirty: true,
       });
       if (saveTimer) {
@@ -350,7 +395,12 @@ export const useCollage = create<CollageState>((set, get) => {
       get().clearPhotos();
       get().clearLogos();
       set({
-        layoutId: "4",
+        layoutId:
+          layoutsForSlots(4, get().customLayouts, get().hiddenLayouts).find(
+            (layout) => layout.id === "4",
+          )?.id ??
+          layoutsForSlots(4, get().customLayouts, get().hiddenLayouts)[0]?.id ??
+          "4",
         aspectId: "1:1",
         gap: 16,
         radius: 0,
@@ -386,6 +436,9 @@ export const useCollage = create<CollageState>((set, get) => {
       set({
         layoutId: live.layoutId,
         aspectId: live.aspectId,
+        customAspects: live.customAspects,
+        customLayouts: live.customLayouts,
+        hiddenLayouts: live.hiddenLayouts,
         gap: live.gap,
         radius: live.radius,
         background: live.background,

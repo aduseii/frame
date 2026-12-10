@@ -1,5 +1,6 @@
 import {
   clampPan,
+  collageGap,
   getAspect,
   getLayout,
   isSplit,
@@ -64,7 +65,7 @@ export async function exportCollage(snapshot: ExportSnapshot): Promise<Blob> {
   const ar = aspect.w / aspect.h;
   const width = ar >= 1 ? longSide : Math.round(longSide * ar);
   const height = ar >= 1 ? Math.round(longSide / ar) : longSide;
-  const gap = scaleGap(snapshot.gap, width);
+  const gap = collageGap(layout, width, height, snapshot.gap);
   const radius = scaleGap(snapshot.radius, width);
   const geos = isSplit(layout)
     ? splitGeometries(layout, width, height, gap)
@@ -97,7 +98,10 @@ export async function exportCollage(snapshot: ExportSnapshot): Promise<Blob> {
     const pan = clampPan(frame, slot.w, slot.h);
     const draw = photoDrawRect({ ...frame, ...pan }, slot);
     ctx.save();
-    if (geos) {
+    if (geos?.[i]?.circle) {
+      ctx.beginPath();
+      ctx.arc(slot.x + slot.w / 2, slot.y + slot.h / 2, slot.w / 2, 0, 2 * Math.PI);
+    } else if (geos) {
       pathPolygon(ctx, geos[i]!.clip);
     } else {
       roundedRect(ctx, slot.x, slot.y, slot.w, slot.h, radius);

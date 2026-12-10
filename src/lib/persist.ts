@@ -1,4 +1,12 @@
-import { MAX_PHOTOS, getAspect, getLayout } from "@/lib/layouts";
+import {
+  ASPECTS,
+  LAYOUTS,
+  MAX_PHOTOS,
+  getAspect,
+  getLayout,
+  parseAspect,
+  readCustomLayout,
+} from "@/lib/layouts";
 import type { Logo, Photo } from "@/store/use-collage";
 
 const DB_NAME = "frame-collage";
@@ -29,6 +37,12 @@ export type DraftLogo = {
   locked: boolean;
 };
 
+type SavedOptions = {
+  customAspects: string[];
+  customLayouts: string[];
+  hiddenLayouts: string[];
+};
+
 export type Draft = {
   v: number;
   savedAt: number;
@@ -39,7 +53,7 @@ export type Draft = {
   background: string;
   photos: DraftPhoto[];
   logos: DraftLogo[];
-};
+} & Partial<SavedOptions>;
 
 export type LiveSnapshot = {
   layoutId: string;
@@ -49,7 +63,7 @@ export type LiveSnapshot = {
   background: string;
   photos: (Photo | null)[];
   logos: Logo[];
-};
+} & SavedOptions;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -61,8 +75,7 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () =>
-      reject(req.error ?? new Error("Could not open saved collage"));
+    req.onerror = () => reject(req.error ?? new Error("Could not open saved collage"));
   });
 }
 
@@ -109,6 +122,9 @@ export async function captureDraft(state: LiveSnapshot): Promise<Draft> {
     savedAt: Date.now(),
     layoutId: getLayout(state.layoutId).id,
     aspectId: getAspect(state.aspectId).id,
+    customAspects: state.customAspects,
+    customLayouts: state.customLayouts,
+    hiddenLayouts: state.hiddenLayouts,
     gap: state.gap,
     radius: state.radius,
     background: state.background,
@@ -145,6 +161,17 @@ export function liveFromDraft(draft: Draft): LiveSnapshot & { savedAt: number } 
   return {
     layoutId: getLayout(draft.layoutId).id,
     aspectId: getAspect(draft.aspectId).id,
+    customAspects: [
+      ...new Set(
+        (draft.customAspects ?? [])
+          .map((id) => parseAspect(id)?.id)
+          .filter((id): id is string => !!id && !ASPECTS.some((aspect) => aspect.id === id)),
+      ),
+    ],
+    customLayouts: [...new Set((draft.customLayouts ?? []).filter(readCustomLayout))],
+    hiddenLayouts: (draft.hiddenLayouts ?? []).filter((id) =>
+      LAYOUTS.some((layout) => layout.id === id),
+    ),
     gap: draft.gap,
     radius: draft.radius,
     background: draft.background,
@@ -161,8 +188,7 @@ export async function writeDraft(draft: Draft): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       tx.oncomplete = () => resolve();
-      tx.onerror = () =>
-        reject(tx.error ?? new Error("Could not save collage"));
+      tx.onerror = () => reject(tx.error ?? new Error("Could not save collage"));
       tx.objectStore(STORE).put(draft, KEY);
     });
   } finally {
@@ -178,8 +204,7 @@ export async function readDraft(): Promise<Draft | null> {
       const tx = db.transaction(STORE, "readonly");
       const req = tx.objectStore(STORE).get(KEY);
       req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () =>
-        reject(req.error ?? new Error("Could not load saved collage"));
+      req.onerror = () => reject(req.error ?? new Error("Could not load saved collage"));
     });
     if (!value || typeof value !== "object") return null;
     const draft = value as Draft;

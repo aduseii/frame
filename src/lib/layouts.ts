@@ -9,7 +9,7 @@ export type Pt = { x: number; y: number };
 
 export type LayoutDef = {
   id: string;
-  slots: 2 | 3 | 4 | 5 | 6 | 8;
+  slots: (typeof SLOT_COUNTS)[number];
   label: string;
   cols: number;
   rows: number;
@@ -18,6 +18,7 @@ export type LayoutDef = {
   clips?: [number, number][][];
   /** Skip the gap inset so neighboring clips stay flush. */
   flush?: boolean;
+  reactionInset?: boolean;
 };
 
 export type AspectDef = {
@@ -76,11 +77,7 @@ function web5(r: number): [number, number][][] {
   ];
 }
 
-function slashBands(
-  n: number,
-  shift: number,
-  flip = false,
-): [number, number][][] {
+function slashBands(n: number, shift: number, flip = false): [number, number][][] {
   const step = 1 / n;
   return Array.from({ length: n }, (_, i) => {
     const topL = i * step;
@@ -120,15 +117,134 @@ function slant(id: string, label: string, left: number, right: number): LayoutDe
   };
 }
 
-function split3(
-  id: string,
-  label: string,
-  clips: [number, number][][],
-): LayoutDef {
+function split3(id: string, label: string, clips: [number, number][][]): LayoutDef {
   return split(3, id, label, clips);
 }
 
+function gridCells(
+  id: string,
+  slots: LayoutDef["slots"],
+  label: string,
+  cols: number,
+  rows: number,
+  areas = Array.from({ length: slots }, (_, i) => [Math.floor(i / cols) + 1, (i % cols) + 1, 1, 1]),
+): LayoutDef {
+  return grid(
+    id,
+    slots,
+    label,
+    cols,
+    rows,
+    areas.map(([row, col, rowSpan, colSpan]) => ({
+      row: row!,
+      col: col!,
+      rowSpan: rowSpan!,
+      colSpan: colSpan!,
+    })),
+  );
+}
+
+function slantRows(slots: number, up = false): [number, number][][] {
+  const offset = (up ? -0.3 : 0.3) / slots;
+  const edge = (i: number, side: number) =>
+    i === 0 || i === slots ? i / slots : i / slots + side * offset;
+  return Array.from({ length: slots }, (_, i) => [
+    [0, edge(i, -1)],
+    [1, edge(i, 1)],
+    [1, edge(i + 1, 1)],
+    [0, edge(i + 1, -1)],
+  ]);
+}
+
+function posterColumns(edges: number[]): [number, number][][] {
+  return edges.slice(1).map((right, i) => [
+    [edges[i]!, 0],
+    [right, 0],
+    [right, 1],
+    [edges[i]!, 1],
+  ]);
+}
+
+const reactionLayout: LayoutDef = {
+  ...split(2, "2reaction", "2 reaction", [
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    [
+      [0.55, 0.55],
+      [0.95, 0.55],
+      [0.95, 0.95],
+      [0.55, 0.95],
+    ],
+  ]),
+  reactionInset: true,
+};
+
 export const LAYOUTS: LayoutDef[] = [
+  reactionLayout,
+  split(2, "2slant-bands", "2 slant bands", slantRows(2)),
+  split(2, "2poster", "2 poster", posterColumns([0, 0.68, 1])),
+  split(3, "3poster", "3 poster", posterColumns([0, 0.22, 0.78, 1])),
+  split(4, "4slant-bands", "4 slant bands", slantRows(4)),
+  split(4, "4slant-up", "4 slant up", slantRows(4, true)),
+  gridCells("4mosaic", 4, "4 mosaic", 3, 2, [
+    [1, 1, 2, 1],
+    [1, 2, 1, 2],
+    [2, 2, 1, 1],
+    [2, 3, 1, 1],
+  ]),
+  gridCells("4story", 4, "4 story", 2, 3, [
+    [1, 1, 2, 1],
+    [1, 2, 1, 1],
+    [2, 2, 1, 1],
+    [3, 1, 1, 2],
+  ]),
+  gridCells("5mosaic", 5, "5 mosaic", 2, 6, [
+    [1, 1, 3, 1],
+    [1, 2, 2, 1],
+    [3, 2, 2, 1],
+    [4, 1, 3, 1],
+    [5, 2, 2, 1],
+  ]),
+  split(5, "5slant-bands", "5 slant bands", slantRows(5)),
+  gridCells("5story", 5, "5 story", 3, 3, [
+    [1, 1, 1, 3],
+    [2, 1, 1, 1],
+    [2, 2, 1, 1],
+    [2, 3, 1, 1],
+    [3, 1, 1, 3],
+  ]),
+  gridCells("5puzzle", 5, "5 puzzle", 3, 3, [
+    [1, 1, 1, 2],
+    [1, 3, 2, 1],
+    [2, 1, 2, 1],
+    [2, 2, 1, 1],
+    [3, 2, 1, 2],
+  ]),
+  split(6, "6slant-bands", "6 slant bands", slantRows(6)),
+  gridCells("6magazine", 6, "6 magazine", 6, 3, [
+    [1, 1, 1, 2],
+    [1, 3, 1, 4],
+    [2, 1, 2, 2],
+    [2, 3, 1, 2],
+    [2, 5, 1, 2],
+    [3, 3, 1, 4],
+  ]),
+  gridCells("8brick", 8, "8 brick", 4, 3, [
+    [1, 1, 1, 2],
+    [1, 3, 1, 1],
+    [1, 4, 1, 1],
+    [2, 1, 1, 1],
+    [2, 2, 1, 2],
+    [2, 4, 1, 1],
+    [3, 1, 1, 2],
+    [3, 3, 1, 2],
+  ]),
+  gridCells("9", 9, "9 grid", 3, 3),
+  gridCells("12", 12, "12 grid", 3, 4),
   grid("2h", 2, "2 across", 2, 1, [
     { col: 1, row: 1, colSpan: 1, rowSpan: 1 },
     { col: 2, row: 1, colSpan: 1, rowSpan: 1 },
@@ -816,7 +932,7 @@ export const LAYOUTS: LayoutDef[] = [
   ]),
 ];
 
-export const SLOT_COUNTS = [2, 3, 4, 5, 6, 8] as const;
+export const SLOT_COUNTS = [2, 3, 4, 5, 6, 8, 9, 12] as const;
 
 export const DEFAULT_LAYOUT_ID: Record<(typeof SLOT_COUNTS)[number], string> = {
   2: "2h",
@@ -825,10 +941,13 @@ export const DEFAULT_LAYOUT_ID: Record<(typeof SLOT_COUNTS)[number], string> = {
   5: "5web",
   6: "6h",
   8: "8h",
+  9: "9",
+  12: "12",
 };
 
 export const ASPECTS: AspectDef[] = [
   { id: "1:1", label: "1:1", w: 1, h: 1 },
+  { id: "2:3", label: "2:3", w: 2, h: 3 },
   { id: "4:5", label: "4:5", w: 4, h: 5 },
   { id: "16:9", label: "16:9", w: 16, h: 9 },
   { id: "9:16", label: "9:16", w: 9, h: 16 },
@@ -843,18 +962,80 @@ export const BACKGROUNDS = [
 ] as const;
 
 export const GAP_REF = 1000;
-export const MAX_PHOTOS = 8;
+export const MAX_PHOTOS = Math.max(...SLOT_COUNTS);
+
+export const STYLE_KINDS = {
+  rows: "Rows",
+  columns: "Columns",
+  grid: "Grid",
+  slant: "Slant",
+  "slant-up": "Slant up",
+} as const;
+
+export type StyleKind = keyof typeof STYLE_KINDS;
+
+export function customLayoutId(slots: LayoutDef["slots"], kind: StyleKind, label: string) {
+  return `style:${slots}:${kind}:${label.trim().slice(0, 50) || `${slots} photos`}`;
+}
+
+export function readCustomLayout(id: string): LayoutDef | undefined {
+  const match = /^style:(\d+):([\w-]+):(.{1,50})$/.exec(id);
+  if (!match) return;
+  const slots = SLOT_COUNTS.find((count) => count === Number(match[1]));
+  const kind = match[2];
+  const label = match[3]!;
+  if (!slots) return;
+  switch (kind) {
+    case "rows":
+      return gridCells(id, slots, label, 1, slots);
+    case "columns":
+      return gridCells(id, slots, label, slots, 1);
+    case "grid": {
+      const cols = Math.ceil(Math.sqrt(slots));
+      return gridCells(id, slots, label, cols, Math.ceil(slots / cols));
+    }
+    case "slant":
+      return split(slots, id, label, slantRows(slots));
+    case "slant-up":
+      return split(slots, id, label, slantRows(slots, true));
+  }
+}
 
 export function getLayout(id: string): LayoutDef {
-  return LAYOUTS.find((l) => l.id === id) ?? LAYOUTS.find((l) => l.id === "4")!;
+  return (
+    readCustomLayout(id) ??
+    LAYOUTS.find((layout) => layout.id === id) ??
+    LAYOUTS.find((layout) => layout.id === "4")!
+  );
+}
+
+export function parseAspect(id: string): AspectDef | undefined {
+  const match = /^(\d+(?:\.\d{1,3})?):(\d+(?:\.\d{1,3})?)$/.exec(id);
+  if (!match) return;
+  const w = Number(match[1]);
+  const h = Number(match[2]);
+  if (w <= 0 || h <= 0 || w > 10000 || h > 10000 || w / h < 1 / 20 || w / h > 20) return;
+  const label = `${w}:${h}`;
+  return { id: label, label, w, h };
 }
 
 export function getAspect(id: string): AspectDef {
-  return ASPECTS.find((a) => a.id === id) ?? ASPECTS[0]!;
+  return parseAspect(id) ?? ASPECTS[0]!;
 }
 
-export function layoutsForSlots(slots: number): LayoutDef[] {
-  return LAYOUTS.filter((l) => l.slots === slots);
+export function layoutsForSlots(
+  slots: number,
+  customIds: string[] = [],
+  hiddenIds: string[] = [],
+): LayoutDef[] {
+  return [...LAYOUTS, ...customIds.map(getLayout)].filter(
+    (layout) => layout.slots === slots && !hiddenIds.includes(layout.id),
+  );
+}
+
+export function collageGap(layout: LayoutDef, width: number, height: number, gap: number) {
+  const { cols, rows } = layout;
+  return Math.min(scaleGap(gap, width), width / cols / 2, height / rows / 2);
 }
 
 export function isSplit(layout: LayoutDef): boolean {
@@ -959,6 +1140,7 @@ export type SplitGeo = {
   rect: Rect;
   clip: Pt[];
   css: string;
+  circle?: boolean;
 };
 
 export function splitGeometries(
@@ -968,7 +1150,19 @@ export function splitGeometries(
   gap: number,
 ): SplitGeo[] {
   const clips = layout.clips ?? [];
-  return clips.map((norm) => {
+  return clips.map((norm, index) => {
+    if (layout.reactionInset && index === 1) {
+      const d = Math.min(width * 0.38, height * 0.8);
+      const rect = { x: width * 0.945 - d, y: height - d, w: d, h: d };
+      const clip = Array.from({ length: 48 }, (_, i) => {
+        const angle = (i * 2 * Math.PI) / 48;
+        return {
+          x: rect.x + ((1 + Math.cos(angle)) * d) / 2,
+          y: rect.y + ((1 + Math.sin(angle)) * d) / 2,
+        };
+      });
+      return { rect, clip, css: "circle(50% at 50% 50%)", circle: true };
+    }
     const px = norm.map(([x, y]) => ({ x: x * width, y: y * height }));
     const clip = layout.flush ? px : insetPolygon(px, gap / 2);
     const rect = polygonBBox(clip);
@@ -980,12 +1174,7 @@ export function splitGeometries(
   });
 }
 
-export function slotRects(
-  layout: LayoutDef,
-  width: number,
-  height: number,
-  gap: number,
-): Rect[] {
+export function slotRects(layout: LayoutDef, width: number, height: number, gap: number): Rect[] {
   if (isSplit(layout)) {
     return splitGeometries(layout, width, height, gap).map((g) => g.rect);
   }
@@ -1025,10 +1214,7 @@ export type PhotoFrame = {
 };
 
 export function clampPan(photo: PhotoFrame, slotW: number, slotH: number) {
-  const cover = Math.max(
-    slotW / photo.naturalWidth,
-    slotH / photo.naturalHeight,
-  );
+  const cover = Math.max(slotW / photo.naturalWidth, slotH / photo.naturalHeight);
   const scale = cover * photo.zoom;
   const dw = photo.naturalWidth * scale;
   const dh = photo.naturalHeight * scale;
@@ -1041,10 +1227,7 @@ export function clampPan(photo: PhotoFrame, slotW: number, slotH: number) {
 }
 
 export function photoDrawRect(photo: PhotoFrame, slot: Rect): Rect {
-  const cover = Math.max(
-    slot.w / photo.naturalWidth,
-    slot.h / photo.naturalHeight,
-  );
+  const cover = Math.max(slot.w / photo.naturalWidth, slot.h / photo.naturalHeight);
   const scale = cover * photo.zoom;
   const w = photo.naturalWidth * scale;
   const h = photo.naturalHeight * scale;
