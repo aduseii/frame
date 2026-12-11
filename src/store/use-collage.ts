@@ -12,7 +12,15 @@ import {
   placeLogo,
   type SLOT_COUNTS,
 } from "@/lib/layouts";
-import { captureDraft, liveFromDraft, readDraft, writeDraft } from "@/lib/persist";
+import { captureDraft, liveFromDraft, readDraft, writeDraft, type Draft } from "@/lib/persist";
+import { SignedOutError, syncConnected } from "@/lib/cloud-sync";
+import { pullNewerDraft, pushDraft } from "@/lib/frame-cloud";
+
+export type CloudState =
+  | { status: "off" }
+  | { status: "syncing" }
+  | { status: "synced"; at: number }
+  | { status: "error"; message: string };
 
 export type Photo = {
   src: string;
@@ -57,6 +65,11 @@ type CollageState = {
   dirty: boolean;
   saving: boolean;
   savedAt: number | null;
+  /** Google Drive autosave status. */
+  cloud: CloudState;
+  /** Pull a newer collage from Drive (if this one has no unsaved edits), then upload this one. */
+  syncCloud: () => Promise<void>;
+  setCloudOff: () => void;
   setLayoutId: (id: string) => void;
   setSlotCount: (count: SlotCount) => void;
   setAspectId: (id: string) => void;
@@ -82,7 +95,7 @@ type CollageState = {
   clearPhotos: () => void;
   clearLogos: () => void;
   reset: () => void;
-  saveDraft: () => Promise<void>;
+  saveDraft: (options?: { skipCloud?: boolean }) => Promise<void>;
   restoreDraft: () => Promise<boolean>;
 };
 
@@ -117,6 +130,8 @@ function revokeAll(photos: (Photo | null)[], logos: Logo[]) {
 }
 
 let saveTimer: number | null = null;
+let cloudTimer: number | null = null;
+let cloudRun: Promise<void> | null = null;
 
 export const useCollage = create<CollageState>((set, get) => {
   function touch() {
@@ -145,6 +160,41 @@ export const useCollage = create<CollageState>((set, get) => {
     dirty: false,
     saving: false,
     savedAt: null,
+    cloud: { status: "off" },
+
+    setCloudOff: () => set({ cloud: { status: "off" } }),
+
+    syncCloud: async () => {
+      if (!syncConnected()) {
+        set({ cloud: { status: "off" } });
+        return;
+      }
+      if (cloudRun) return cloudRun;
+      cloudRun = (async () => {
+        set({ cloud: { status: "syncing" } });
+        try {
+          if (get().dirty) await get().saveDraft({ skipCloud: true });
+          const newer = get().dirty ? null : await pullNewerDraft(get().savedAt ?? 0);
+          if (newer && !get().dirty) {
+            await writeDraft(newer);
+            applyDraft(newer);
+          } else {
+            const local = await readDraft();
+            if (local) await pushDraft(local);
+          }
+          set({ cloud: { status: "synced", at: Date.now() } });
+        } catch (err) {
+          set({
+            cloud: err instanceof SignedOutError
+              ? { status: "off" }
+              : { status: "error", message: err instanceof Error ? err.message : "Google Drive sync failed" },
+          });
+        } finally {
+          cloudRun = null;
+        }
+      })();
+      return cloudRun;
+    },
 
     setLayoutId: (id) => {
       const layout = getLayout(id);
@@ -409,7 +459,7 @@ export const useCollage = create<CollageState>((set, get) => {
       });
     },
 
-    saveDraft: async () => {
+    saveDraft: async (options) => {
       if (typeof indexedDB === "undefined") return;
       if (saveTimer) {
         window.clearTimeout(saveTimer);
@@ -421,6 +471,7 @@ export const useCollage = create<CollageState>((set, get) => {
         const draft = await captureDraft(snapshot);
         await writeDraft(draft);
         set({ dirty: false, saving: false, savedAt: draft.savedAt });
+        if (!options?.skipCloud && syncConnected()) scheduleCloud(draft);
       } catch (err) {
         set({ saving: false });
         throw err;
@@ -431,6 +482,32 @@ export const useCollage = create<CollageState>((set, get) => {
       if (typeof indexedDB === "undefined") return false;
       const draft = await readDraft();
       if (!draft) return false;
+      applyDraft(draft);
+      return true;
+    },
+  };
+
+  function scheduleCloud(draft: Draft) {
+    if (cloudTimer) window.clearTimeout(cloudTimer);
+    cloudTimer = window.setTimeout(() => {
+      cloudTimer = null;
+      if (cloudRun) {
+        void cloudRun.then(() => get().syncCloud());
+        return;
+      }
+      set({ cloud: { status: "syncing" } });
+      cloudRun = pushDraft(draft)
+        .then(() => set({ cloud: { status: "synced", at: Date.now() } }))
+        .catch((err) => set({
+          cloud: err instanceof SignedOutError
+            ? { status: "off" }
+            : { status: "error", message: err instanceof Error ? err.message : "Google Drive sync failed" },
+        }))
+        .finally(() => { cloudRun = null; });
+    }, 2500);
+  }
+
+  function applyDraft(draft: Draft) {
       const live = liveFromDraft(draft);
       revokeAll(get().photos, get().logos);
       set({
@@ -448,7 +525,5 @@ export const useCollage = create<CollageState>((set, get) => {
         dirty: false,
         savedAt: live.savedAt,
       });
-      return true;
-    },
-  };
+  }
 });

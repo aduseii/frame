@@ -16,6 +16,8 @@ import { exportCollage } from "@/lib/export-collage";
 import { copyImageBlob, downloadBlob } from "@/lib/image";
 import { getLayout } from "@/lib/layouts";
 import { FrameMark } from "@/components/collage/mark";
+import { CloudButton } from "@/components/collage/cloud-button";
+import { syncConnected, syncSupported, takeSignInResult } from "@/lib/cloud-sync";
 import { useCollage } from "@/store/use-collage";
 
 const instagramStudio = new URL("https://crop-rosy.vercel.app/instagram#from-frame");
@@ -72,15 +74,26 @@ export function Studio() {
   const saveDraft = useCollage((s) => s.saveDraft);
   const restoreDraft = useCollage((s) => s.restoreDraft);
   const [ready, setReady] = useState(false);
+  const [canSync, setCanSync] = useState(false);
   const [copying, setCopying] = useState(false);
   const busy = exporting || copying;
 
   useEffect(() => {
     let cancelled = false;
+    setCanSync(syncSupported());
+    const signIn = takeSignInResult();
+    if (signIn === "failed") toast.error("Google Drive sign-in didn't finish. Try Connect Google Drive again.");
     restoreDraft()
       .catch(() => false)
       .finally(() => {
-        if (!cancelled) setReady(true);
+        if (cancelled) return;
+        setReady(true);
+        // Pick up a newer collage saved on another device, or upload this one.
+        if (syncConnected()) {
+          void useCollage.getState().syncCloud().then(() => {
+            if (signIn === "connected") toast("Google Drive connected. This collage now autosaves there.");
+          });
+        }
       });
     return () => {
       cancelled = true;
@@ -93,7 +106,18 @@ export function Studio() {
       if (state.dirty) void state.saveDraft();
     }
     window.addEventListener("pagehide", onHide);
-    return () => window.removeEventListener("pagehide", onHide);
+    // Coming back to the tab or Home Screen app: check Drive for a newer collage.
+    let lastCheck = Date.now();
+    function onVisible() {
+      if (document.visibilityState !== "visible" || !syncConnected() || Date.now() - lastCheck < 20_000) return;
+      lastCheck = Date.now();
+      void useCollage.getState().syncCloud();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -290,6 +314,7 @@ export function Studio() {
                 <span className="hidden sm:inline">{saveLabel}</span>
               </Button>
             </Hint>
+            {canSync && <CloudButton />}
             <Hint label="Copy the collage image">
               <Button
                 type="button"
