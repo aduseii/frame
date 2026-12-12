@@ -491,7 +491,7 @@ export function Inspector() {
           <Field label="Opacity" value={`${Math.round(selectedLogo.opacity * 100)}%`}>
             <Slider
               value={selectedLogo.opacity}
-              min={0.15}
+              min={0.02}
               max={1}
               step={0.01}
               onValueChange={(opacity) => updateLogo(selectedLogo.id, { opacity })}
